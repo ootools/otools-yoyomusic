@@ -216,6 +216,19 @@ export class AudioEngine {
     this.primeNext(); // Review Focus #1：load 落地即后台预读下一首
   }
 
+  /**
+   * 曲目记录被移除：停媒体、释放 URL、清空持有 id。随后迟到的 error/ended
+   * 事件因 currentTrackId 为空被钩子忽略，不会误推进歌单或误标其它曲目。
+   */
+  stop(): void {
+    this.el.pause();
+    this.el.removeAttribute('src');
+    this.releaseHeldUrl();
+    this.currentTrackId = null;
+    this.lastTimeEmit = 0;
+    this.scrubHoldUntil = 0;
+  }
+
   /** 释放引擎持有的上一首 URL：仅限 blob:（transport 只产 blob:，blob: 之外不归引擎）。 */
   private releaseHeldUrl(): void {
     const url = this.currentUrl;
@@ -317,12 +330,12 @@ export class AudioEngine {
   }
 
   private handleEnded = (): void => {
-    if (this.suspended) return; // 被接管：不再驱动
+    if (this.suspended || !this.currentTrackId) return; // 被接管/已移除：不再驱动
     this.hooks?.onEnded();
   };
 
   private handleError = (): void => {
-    if (this.suspended) return; // 被接管：不再驱动
+    if (this.suspended || !this.currentTrackId) return; // 被接管/已移除：不再驱动
     this.hooks?.onError(); // 接线层标 TrackBad + PushError 提示（spec §6.2）
   };
 

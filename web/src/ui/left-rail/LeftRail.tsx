@@ -11,6 +11,7 @@ import { SegmentedControl } from '../SegmentedControl';
 import { IconButton } from '../IconButton';
 import { Icon } from '../icons';
 import { Menu } from '../Menu';
+import { ConfirmDialog } from '../ConfirmDialog';
 
 function VirtualRows({ rows, render }: { rows: Track[]; render: (track: Track, index: number) => ReactNode }) {
   const container = useRef<HTMLDivElement>(null);
@@ -34,7 +35,9 @@ export function LeftRail() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [group, setGroup] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [removingMissing, setRemovingMissing] = useState(false);
   const all = Object.values(library.tracks);
+  const missingIds = all.filter((track) => track.status === 'missing').map((track) => track.id);
   const playlist = library.playlists[library.currentPlaylist] ?? library.playlists.default;
   const tracks = filterTracks(playlist.trackIds.map((id) => library.tracks[id]).filter((track): track is Track => !!track), ui.query);
   const filteredAll = filterTracks(all, ui.query);
@@ -71,8 +74,13 @@ export function LeftRail() {
     {menu && <Menu {...menu} onClose={() => setMenu(null)} items={[
       { label: t('library.importFiles'), onPick: () => { void runImport(false); } },
       { label: t('library.importFolder'), disabled: !detectHost().hostDir, onPick: () => { void runImport(true); } },
+      { label: t('library.removeMissing'), disabled: !missingIds.length, danger: true, onPick: () => setRemovingMissing(true) },
       { label: t('library.cancelCrawl'), onPick: () => runtime.action({ type: 'crawl-cancel' }) },
     ]} />}
+    {missingIds.length > 0 && <button className="missing-notice" onClick={() => setRemovingMissing(true)}>{t('library.missingHint', { count: missingIds.length })}</button>}
     {!runtimeState.ready && <div className="import-status">{t('common.loading')}</div>}
+    {removingMissing && <ConfirmDialog label={t('library.removeMissing')} message={t('library.removeMissingConfirm', { count: missingIds.length })}
+      confirmLabel={t('common.delete')} onCancel={() => setRemovingMissing(false)}
+      onConfirm={() => { runtime.action({ type: 'track-remove', ids: missingIds }); setRemovingMissing(false); }} />}
   </div>;
 }

@@ -5,6 +5,7 @@ import { useRuntime } from '../../app/context';
 import { t } from '../../i18n';
 import { IconButton } from '../IconButton';
 import { Menu, type MenuItem } from '../Menu';
+import { ConfirmDialog } from '../ConfirmDialog';
 
 export function formatTime(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -15,6 +16,7 @@ export function TrackRow({ track, index }: { track: Track; index: number }) {
   const playback = useStore((s) => s.playback);
   const runtime = useRuntime();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [removing, setRemoving] = useState(false);
   const playing = playback.trackId === track.id;
   const queue = library.playlists[library.currentPlaylist]?.trackIds ?? [];
   const items: MenuItem[] = [
@@ -26,6 +28,7 @@ export function TrackRow({ track, index }: { track: Track; index: number }) {
     { label: t('track.up'), disabled: queue.indexOf(track.id) <= 0, onPick: () => runtime.action({ type: 'queue-move', id: track.id, delta: -1 }) },
     { label: t('track.down'), disabled: queue.indexOf(track.id) < 0 || queue.indexOf(track.id) === queue.length - 1, onPick: () => runtime.action({ type: 'queue-move', id: track.id, delta: 1 }) },
     ...(library.currentPlaylist === 'default' ? [] : [{ label: t('track.remove'), danger: true, onPick: () => runtime.action({ type: 'playlist-remove', id: library.currentPlaylist, trackId: track.id }) }]),
+    { label: t('track.removeFromLibrary'), danger: true, onPick: () => setRemoving(true) },
   ];
   const activate = () => runtime.command({ op: 'setTrack', arg: track.id });
   return <>
@@ -40,5 +43,8 @@ export function TrackRow({ track, index }: { track: Track; index: number }) {
       <time>{track.durationMs ? formatTime(track.durationMs) : '—'}</time>
     </div>
     {menu && <Menu {...menu} items={items} onClose={() => setMenu(null)} />}
+    {removing && <ConfirmDialog label={t('track.removeFromLibrary')} message={t('track.removeLibraryConfirm', { name: track.title })}
+      confirmLabel={t('common.delete')} onCancel={() => setRemoving(false)}
+      onConfirm={() => { runtime.action({ type: 'track-remove', ids: [track.id] }); setRemoving(false); }} />}
   </>;
 }

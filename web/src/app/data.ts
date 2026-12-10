@@ -13,6 +13,7 @@ export function applyDataAction(store: StoreApi<StoreState>, action: DataAction)
     case 'playlist-switch': state.switchPlaylist(action.id); break;
     case 'playlist-add': state.addToPlaylist(action.id, action.trackId); break;
     case 'playlist-remove': state.removeFromPlaylist(action.id, action.trackId); break;
+    case 'track-remove': state.removeTracks(action.ids); break;
     case 'queue-next': state.queueOps.playNext(action.id); break;
     case 'queue-append': state.queueOps.append(action.id); break;
     case 'queue-move': state.queueOps.move(action.id, action.delta); break;

@@ -117,6 +117,8 @@ export interface StoreState {
   // —— 曲库 ——
   importTracks(items: TrackInput[]): void;
   setTrackMeta(id: string, meta: Partial<Omit<Track, 'id' | 'path'>>): void;
+  /** 从曲库彻底移除记录（不动磁盘文件）：所有歌单、历史、恢复点一并清理。 */
+  removeTracks(ids: string[]): void;
   like(id: string): boolean;
   // —— 歌单 ——
   addPlaylist(name?: string): string;
@@ -324,6 +326,39 @@ export const createPlayerStore = () => create<StoreState>()((set, get) => {
         return {
           library: { ...s.library, tracks: { ...s.library.tracks, [id]: { ...existing, ...meta, id: existing.id, path: existing.path } } },
         };
+      });
+    },
+
+    removeTracks(ids) {
+      if (!ids.length) return;
+      set((s) => {
+        const doomed = new Set(ids.filter((id) => !!s.library.tracks[id]));
+        if (!doomed.size) return {};
+        const tracks = { ...s.library.tracks };
+        for (const id of doomed) delete tracks[id];
+        const playlists = { ...s.library.playlists };
+        for (const [plId, pl] of Object.entries(playlists)) {
+          const trackIds = pl.trackIds.filter((id) => !doomed.has(id));
+          if (trackIds.length !== pl.trackIds.length) {
+            playlists[plId] = {
+              ...pl,
+              trackIds,
+              currentIndex: Math.min(Math.max(pl.currentIndex, 0), Math.max(trackIds.length - 1, 0)),
+            };
+          }
+        }
+        const history = s.library.history.filter((entry) => !doomed.has(entry.trackId));
+        let resume = s.resume;
+        if (resume) {
+          const rest = Object.fromEntries(Object.entries(resume).filter(([id]) => !doomed.has(id)));
+          resume = Object.keys(rest).length ? rest : null;
+        }
+        // 删除正在播放的曲目：清空播放态，由接线层停掉媒体（纯 store 不碰引擎）。
+        const playing = s.playback.trackId;
+        const playback = playing && doomed.has(playing)
+          ? { ...s.playback, trackId: undefined, positionMs: 0, durationMs: 0, playing: false }
+          : s.playback;
+        return { library: { ...s.library, tracks, playlists, history }, resume, playback };
       });
     },
 

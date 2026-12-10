@@ -52,6 +52,8 @@ export function createRuntime(options: RuntimeOptions): AppRuntime {
   let initialized = false;
   let requestVersion = 0;
   let handoverVersion = 0;
+  /** 文件读不到时自动跳过的曲目；防列表循环里全是缺失文件导致死循环。 */
+  const missingSkipIds = new Set<string>();
   type AudioRequest = { owner: string; ownerEpoch: number; epoch: number; requestId: number; command: PlayerCommand; timer: ReturnType<typeof setTimeout> };
   let pendingAudio: AudioRequest | null = null;
   let grantedAudio: { from: string; ownerEpoch: number; epoch: number; requestId: number } | null = null;
@@ -182,6 +184,14 @@ export function createRuntime(options: RuntimeOptions): AppRuntime {
     bus.post({ t: 'audio-handover-request', from: id, to: owner, epoch: value, ownerEpoch, requestId });
   };
 
+  /** 文件读不到：标记缺失并同步到主控页；只改状态，不删用户的曲库记录。 */
+  const markFileMissing = (trackId: string): void => {
+    if (!store.getState().library.tracks[trackId]) return;
+    store.getState().setTrackMeta(trackId, { status: 'missing' });
+    sendData({ meta: { id: trackId, patch: { status: 'missing' } } });
+    missingSkipIds.add(trackId);
+  };
+
   async function loadTrack(trackId: string, play = true, resumeMs = 0): Promise<void> {
     if (!audioOwner || disposed) return;
     const track = store.getState().library.tracks[trackId];
@@ -192,9 +202,28 @@ export function createRuntime(options: RuntimeOptions): AppRuntime {
     if (resumeMs) store.setState((s) => ({ playback: { ...s.playback, positionMs: resumeMs } }));
     notify({ loading: true, error: null, lyrics: { lines: [], source: 'none' } });
     publishPlayback();
+    let url: string;
     try {
-      const url = await transport.resolve(track.path);
-      if (disposed || !audioOwner || version !== requestVersion) { transport.revoke(url); return; }
+      url = await transport.resolve(track.path);
+    } catch {
+      if (version !== requestVersion || disposed || !audioOwner) return;
+      markFileMissing(trackId);
+      store.getState().pause();
+      notify({ loading: false, error: null });
+      publishPlayback(); publishSnapshot(); saveFull();
+      // 文件已删除：直接接下一首可播曲目；全部缺失/循环模式则停下并提示，避免空转。
+      const next = store.getState().advance(1);
+      if (next && !missingSkipIds.has(next) && missingSkipIds.size < 50) {
+        void loadTrack(next, play);
+        return;
+      }
+      notify({ error: `“${track.title}”的文件不存在或无法读取，已标记为缺失并跳过；右键曲目可移除记录。` });
+      publishPlayback();
+      return;
+    }
+    if (disposed || !audioOwner || version !== requestVersion) { transport.revoke(url); return; }
+    missingSkipIds.clear();
+    try {
       engine.load(url, trackId);
       peak.v = 0; beat.ema = 0; beat.pulse = 0;
       if (resumeMs) engine.seek(resumeMs);
@@ -286,7 +315,9 @@ export function createRuntime(options: RuntimeOptions): AppRuntime {
     onError: () => {
       const trackId = store.getState().playback.trackId;
       if (engine.playingTrackId !== trackId) return;
-      if (trackId) { store.getState().setTrackMeta(trackId, { status: 'bad' }); sendData({ meta: { id: trackId, patch: { status: 'bad' } } }); }
+      if (trackId && store.getState().library.tracks[trackId]?.status !== 'missing') {
+        store.getState().setTrackMeta(trackId, { status: 'bad' }); sendData({ meta: { id: trackId, patch: { status: 'bad' } } });
+      }
       store.getState().pause(); failure('无法解码此音频，请检查文件格式或重新选择文件。'); publishPlayback();
     },
     onTime: (ms) => {
@@ -308,12 +339,23 @@ export function createRuntime(options: RuntimeOptions): AppRuntime {
   const applyAction = (action: DataAction) => {
     if (action.type === 'crawl-cancel') { crawler?.cancel(); crawler = null; }
     else if (action.type === 'window-position') positions[action.id] = { x: action.x, y: action.y };
-    else applyDataAction(store, action);
+    else {
+      // 移除正在播放的记录：先停媒体再改状态，迟到的 error/ended 不会误推进。
+      const playing = store.getState().playback.trackId;
+      if (action.type === 'track-remove' && playing && action.ids.includes(playing)) {
+        requestVersion += 1; engine.stop(); notify({ loading: false });
+      }
+      applyDataAction(store, action);
+    }
     applyMediaSettings(); publishSnapshot(); saveFull();
   };
   const crawlPaths = (paths: string[], names: Record<string, string> = {}) => {
     const unique = [...new Set(paths.filter(isAudioPath))];
-    const fresh = unique.filter((path) => !store.getState().library.tracks[path]);
+    // 重新选到已存在但被标缺失的同一路径时，也要重扫以恢复状态（importTracks 本身跳重复行）。
+    const fresh = unique.filter((path) => {
+      const existing = store.getState().library.tracks[path];
+      return !existing || existing.status !== 'ok';
+    });
     store.getState().importTracks(fresh.map((path) => {
       const title = names[path] || getFallbackFile(path)?.name?.replace(/\.[^.]+$/, '');
       return { id: path, path, ...(title ? { title } : {}) };

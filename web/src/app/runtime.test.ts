@@ -156,6 +156,44 @@ describe('播放与跨窗口集成', () => {
     expect(store.getState().resume?.a).toBe(8000);
   });
 
+  it('文件被删除时标记缺失并自动接下一首可播曲目', async () => {
+    const { runtime, store } = setup((path) => path.endsWith('a.mp3')
+      ? Promise.reject(new Error('read-file-no-data'))
+      : Promise.resolve('blob:b'));
+    await runtime.start();
+    runtime.command({ op: 'setTrack', arg: 'a' });
+    await settle();
+    expect(store.getState().library.tracks.a.status).toBe('missing');
+    expect(store.getState().playback.trackId).toBe('b');
+    expect(store.getState().playback.playing).toBe(true);
+  });
+
+  it('全部文件缺失时停止并提示，不空转循环', async () => {
+    const { runtime, store, element } = setup(() => Promise.reject(new Error('gone')));
+    await runtime.start();
+    runtime.command({ op: 'setTrack', arg: 'a' });
+    await settle();
+    expect(store.getState().library.tracks.a.status).toBe('missing');
+    expect(store.getState().library.tracks.b.status).toBe('missing');
+    expect(store.getState().playback.playing).toBe(false);
+    expect(runtime.getState().error).toContain('缺失');
+    expect(element.play).not.toHaveBeenCalled();
+  });
+
+  it('移除正在播放的记录会停媒体并清空播放态', async () => {
+    const { runtime, store, element } = setup();
+    await runtime.start();
+    runtime.command({ op: 'setTrack', arg: 'a' });
+    await settle();
+    expect(element.paused).toBe(false);
+    runtime.action({ type: 'track-remove', ids: ['a'] });
+    await settle();
+    expect(element.paused).toBe(true);
+    expect(element.getAttribute('src')).toBeNull();
+    expect(store.getState().library.tracks.a).toBeUndefined();
+    expect(store.getState().playback.trackId).toBeUndefined();
+  });
+
   it('迟到的整读结果释放而不覆盖新的曲目', async () => {
     let release!: (url: string) => void;
     const slow = new Promise<string>((resolve) => { release = resolve; });

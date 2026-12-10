@@ -592,3 +592,38 @@ describe('playing 状态位（Task 7 授权增补）', () => {
     expect(useStore.getState().playback.playing).toBe(false);
   });
 });
+
+describe('removeTracks（删除音乐文件后清理记录）', () => {
+  it('清掉曲库、全部歌单、历史、恢复点，保留其它曲目', () => {
+    importThree();
+    const pl = useStore.getState().addPlaylist('p');
+    useStore.getState().addToPlaylist(pl, 't1');
+    useStore.getState().addToPlaylist(pl, 't3');
+    useStore.getState().playTrack('t1');
+    useStore.getState().pushHistory('t1');
+    useStore.getState().recordResume('t1', 12000);
+    useStore.getState().recordResume('t2', 15000);
+    useStore.getState().removeTracks(['t1']);
+    const s = useStore.getState();
+    expect(s.library.tracks.t1).toBeUndefined();
+    expect(s.library.tracks.t2).toBeDefined();
+    expect(s.library.playlists.default.trackIds).toEqual(['t2', 't3']);
+    expect(s.library.playlists[pl].trackIds).toEqual(['t3']);
+    expect(s.library.history.some((entry) => entry.trackId === 't1')).toBe(false);
+    expect(s.resume).toEqual({ t2: 15000 });
+    expect(s.playback.trackId).toBeUndefined();
+    expect(s.playback.playing).toBe(false);
+    expect(s.playback.positionMs).toBe(0);
+  });
+
+  it('删除非当前曲目不影响播放；未知 id 无副作用', () => {
+    importThree();
+    useStore.getState().playTrack('t2');
+    useStore.getState().play();
+    useStore.getState().removeTracks(['t1', 'unknown']);
+    const s = useStore.getState();
+    expect(s.playback.trackId).toBe('t2');
+    expect(s.playback.playing).toBe(true);
+    expect(Object.keys(s.library.tracks).sort()).toEqual(['t2', 't3']);
+  });
+});

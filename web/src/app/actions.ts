@@ -8,6 +8,7 @@ export type DataAction =
   | { type: 'playlist-rename'; id: string; name: string }
   | { type: 'playlist-delete' | 'playlist-switch'; id: string }
   | { type: 'playlist-add' | 'playlist-remove'; id: string; trackId: string }
+  | { type: 'track-remove'; ids: string[] }
   | { type: 'queue-next' | 'queue-append'; id: string }
   | { type: 'queue-move'; id: string; delta: 1 | -1 }
   | { type: 'settings'; patch: Partial<SettingsSlice> }

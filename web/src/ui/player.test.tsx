@@ -60,6 +60,27 @@ describe('播放器可操作界面', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '从当前歌单移除' }));
     expect(useStore.getState().library.playlists[id].trackIds).toEqual([]);
   });
+  it('默认歌单也能右键从曲库移除记录，且需二次确认', () => {
+    wrap(<LeftRail />);
+    fireEvent.contextMenu(screen.getByText('Song A'));
+    fireEvent.click(screen.getByRole('menuitem', { name: '从曲库移除记录' }));
+    const dialog = screen.getByRole('dialog', { name: '从曲库移除记录' });
+    expect(dialog.textContent).toContain('Song A');
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    expect(useStore.getState().library.tracks.a).toBeDefined();
+    fireEvent.contextMenu(screen.getByText('Song A'));
+    fireEvent.click(screen.getByRole('menuitem', { name: '从曲库移除记录' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '删除' }));
+    expect(useStore.getState().library.tracks.a).toBeUndefined();
+    expect(useStore.getState().library.playlists.default.trackIds).toEqual([]);
+  });
+  it('文件缺失时显示批量移除入口，确认后只清记录', () => {
+    act(() => useStore.getState().setTrackMeta('a', { status: 'missing' }));
+    wrap(<LeftRail />);
+    fireEvent.click(screen.getByRole('button', { name: /1 首曲目文件缺失/ }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '删除' }));
+    expect(useStore.getState().library.tracks.a).toBeUndefined();
+  });
   it('删除确认弹层挂在body而不是被曲库玻璃浮层裁切', () => {
     useStore.getState().addPlaylist('旅行');
     wrap(<LeftRail />);
